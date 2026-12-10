@@ -74,7 +74,7 @@ async fn query() -> Result<(), AgentError> {
         "POST",
         "/api/v3/canister/aaaaa-aa/query",
         200,
-        serde_cbor::to_vec(&response)?,
+        serde_cbor_2::to_vec(&response)?,
         Some("application/cbor"),
     )
     .await;
@@ -141,7 +141,7 @@ async fn query_rejected() -> Result<(), AgentError> {
         "POST",
         "/api/v3/canister/aaaaa-aa/query",
         200,
-        serde_cbor::to_vec(&response)?,
+        serde_cbor_2::to_vec(&response)?,
         Some("application/cbor"),
     )
     .await;
@@ -208,7 +208,7 @@ async fn call_rejected() -> Result<(), AgentError> {
 
     let reject_body = TransportCallResponse::NonReplicatedRejection(reject_response.clone());
 
-    let body = serde_cbor::to_vec(&reject_body).unwrap();
+    let body = serde_cbor_2::to_vec(&reject_body).unwrap();
 
     let (call_mock, url) = mock(
         "POST",
@@ -249,7 +249,7 @@ async fn call_rejected_without_error_code() -> Result<(), AgentError> {
 
     let canister_id_str = "aaaaa-aa";
 
-    let body = serde_cbor::to_vec(&reject_body).unwrap();
+    let body = serde_cbor_2::to_vec(&reject_body).unwrap();
 
     let (call_mock, url) = mock(
         "POST",
@@ -281,12 +281,12 @@ async fn call_rejected_without_error_code() -> Result<(), AgentError> {
 #[cfg_attr(target_family = "wasm", wasm_bindgen_test)]
 async fn status() -> Result<(), AgentError> {
     let map = BTreeMap::new();
-    let response = serde_cbor::Value::Map(map);
+    let response = serde_cbor_2::Value::Map(map);
     let (read_mock, url) = mock(
         "GET",
         "/api/v2/status",
         200,
-        serde_cbor::to_vec(&response)?,
+        serde_cbor_2::to_vec(&response)?,
         Some("application/cbor"),
     )
     .await;
@@ -304,12 +304,12 @@ async fn status() -> Result<(), AgentError> {
 #[cfg_attr(target_family = "wasm", wasm_bindgen_test)]
 async fn status_okay() -> Result<(), AgentError> {
     let map = BTreeMap::new();
-    let response = serde_cbor::Value::Map(map);
+    let response = serde_cbor_2::Value::Map(map);
     let (read_mock, url) = mock(
         "GET",
         "/api/v2/status",
         200,
-        serde_cbor::to_vec(&response)?,
+        serde_cbor_2::to_vec(&response)?,
         Some("application/cbor"),
     )
     .await;
@@ -327,12 +327,12 @@ async fn status_okay() -> Result<(), AgentError> {
 #[cfg_attr(not(target_family = "wasm"), tokio::test)]
 async fn reqwest_client_status_okay_when_request_retried() -> Result<(), AgentError> {
     let map = BTreeMap::new();
-    let response = serde_cbor::Value::Map(map);
+    let response = serde_cbor_2::Value::Map(map);
     let (read_mock, url) = mock(
         "GET",
         "/api/v2/status",
         200,
-        serde_cbor::to_vec(&response)?,
+        serde_cbor_2::to_vec(&response)?,
         Some("application/cbor"),
     )
     .await;
@@ -557,10 +557,10 @@ async fn check_subnet_range_fallback_pruned_range() {
 /// Returns how long ago the NNS delegation in a recorded `read_state` response body was issued.
 fn recorded_delegation_age(read_state_response: &[u8]) -> Duration {
     let response: ic_transport_types::ReadStateResponse =
-        serde_cbor::from_slice(read_state_response).unwrap();
-    let cert: Certificate = serde_cbor::from_slice(&response.certificate).unwrap();
+        serde_cbor_2::from_slice(read_state_response).unwrap();
+    let cert: Certificate = serde_cbor_2::from_slice(&response.certificate).unwrap();
     let delegation_cert: Certificate =
-        serde_cbor::from_slice(&cert.delegation.unwrap().certificate).unwrap();
+        serde_cbor_2::from_slice(&cert.delegation.unwrap().certificate).unwrap();
     let issued = crate::agent::response_authentication::lookup_time(&delegation_cert).unwrap();
     // `SystemTime::now` panics on wasm32-unknown-unknown; `OffsetDateTime::now_utc` uses the
     // browser clock there, as the verifier does.
@@ -687,7 +687,7 @@ async fn wrong_subnet_query_certificate() {
         "POST",
         &format!("/api/v3/canister/{wrong_canister}/query"),
         200,
-        serde_cbor::to_vec(&response).unwrap(),
+        serde_cbor_2::to_vec(&response).unwrap(),
         Some("application/cbor"),
     )
     .await;
@@ -730,7 +730,7 @@ async fn no_cert() {
         "POST",
         "/api/v3/canister/224od-giaaa-aaaao-ae5vq-cai/query",
         200,
-        serde_cbor::to_vec(&response).unwrap(),
+        serde_cbor_2::to_vec(&response).unwrap(),
         Some("application/cbor"),
     )
     .await;
@@ -754,7 +754,7 @@ async fn too_many_delegations() {
                 signature: current.signature.clone(),
                 delegation: Some(Delegation {
                     subnet_id: subnet_id.to_vec(),
-                    certificate: serde_cbor::to_vec(&current).unwrap(),
+                    certificate: serde_cbor_2::to_vec(&current).unwrap(),
                 }),
             }
         }
@@ -1326,7 +1326,7 @@ async fn status_responses() {
 #[cfg_attr(not(target_family = "wasm"), test)]
 #[cfg_attr(target_family = "wasm", wasm_bindgen_test)]
 fn recorded_certificates() {
-    use serde_cbor::{from_slice, Serializer};
+    use serde_cbor_2::{from_slice, Serializer};
 
     fn tagged<T: serde::Serialize>(value: &T) -> Vec<u8> {
         let mut bytes = Vec::new();

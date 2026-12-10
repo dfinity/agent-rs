@@ -25,7 +25,7 @@ pub(crate) const CANISTER_SIG_OID: ObjectIdentifier =
 /// CBOR body of a canister signature per the IC interface spec.
 ///
 /// The wire encoding is `tag(55799, {"certificate": bytes, "tree": hash-tree})`.
-/// `serde_cbor` transparently strips CBOR tags, so no special handling is needed.
+/// `serde_cbor_2` transparently strips CBOR tags, so no special handling is needed.
 #[derive(serde::Deserialize)]
 struct CanisterSig {
     #[serde(with = "serde_bytes")]
@@ -284,7 +284,7 @@ fn resolve_cert_key(
 
     // Parse the inner delegation certificate (nesting not allowed).
     let delegation_cert: Certificate =
-        serde_cbor::from_slice(&delegation.certificate).map_err(|e| {
+        serde_cbor_2::from_slice(&delegation.certificate).map_err(|e| {
             DelegationError::InvalidCanisterSignature(format!(
                 "invalid delegation certificate CBOR: {e}"
             ))
@@ -336,13 +336,13 @@ pub(crate) fn verify_canister_sig(
     root_key_der: &[u8],
 ) -> Result<(), DelegationError> {
     // 1. Decode the CBOR signature envelope.
-    //    CBOR tag 55799 (Self-Described CBOR) is transparently stripped by serde_cbor.
-    let canister_sig: CanisterSig = serde_cbor::from_slice(sig_bytes).map_err(|e| {
+    //    CBOR tag 55799 (Self-Described CBOR) is transparently stripped by serde_cbor_2.
+    let canister_sig: CanisterSig = serde_cbor_2::from_slice(sig_bytes).map_err(|e| {
         DelegationError::InvalidCanisterSignature(format!("invalid canister signature CBOR: {e}"))
     })?;
 
     // 2. Parse the IC certificate.
-    let cert: Certificate = serde_cbor::from_slice(&canister_sig.certificate).map_err(|e| {
+    let cert: Certificate = serde_cbor_2::from_slice(&canister_sig.certificate).map_err(|e| {
         DelegationError::InvalidCanisterSignature(format!("invalid certificate CBOR: {e}"))
     })?;
 

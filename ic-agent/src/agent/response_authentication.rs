@@ -75,7 +75,7 @@ pub(crate) fn lookup_subnet_metrics<Storage: AsRef<[u8]>>(
 ) -> Result<SubnetMetrics, AgentError> {
     let path_stats = [b"subnet", subnet_id.as_slice(), b"metrics"];
     let metrics = lookup_value(&certificate.tree, path_stats)?;
-    Ok(serde_cbor::from_slice(metrics)?)
+    Ok(serde_cbor_2::from_slice(metrics)?)
 }
 
 pub(crate) fn lookup_subnet_canister_ranges<Storage: AsRef<[u8]>>(
@@ -84,7 +84,7 @@ pub(crate) fn lookup_subnet_canister_ranges<Storage: AsRef<[u8]>>(
 ) -> Result<Vec<(Principal, Principal)>, AgentError> {
     let path_ranges = [b"subnet", subnet_id.as_slice(), b"canister_ranges"];
     let ranges = lookup_value(&certificate.tree, path_ranges)?;
-    Ok(serde_cbor::from_slice(ranges)?)
+    Ok(serde_cbor_2::from_slice(ranges)?)
 }
 
 pub(crate) fn lookup_request_status<Storage: AsRef<[u8]>>(
@@ -275,7 +275,7 @@ pub(crate) fn lookup_canister_ranges<Storage: AsRef<[u8]> + Clone>(
                     return Err(AgentError::CertificateVerificationFailed());
                 };
                 let shard_ranges: Vec<(Principal, Principal)> =
-                    serde_cbor::from_slice::<Vec<(Principal, Principal)>>(lookup_value(
+                    serde_cbor_2::from_slice::<Vec<(Principal, Principal)>>(lookup_value(
                         &canister_ranges_tree,
                         [shard.as_bytes()],
                     )?)?;

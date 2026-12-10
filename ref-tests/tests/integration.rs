@@ -34,7 +34,7 @@ async fn wait_signed() {
     with_universal_canister(async move |_, mut agent, canister_id| {
         fn serialized_bytes(envelope: Envelope) -> Vec<u8> {
             let mut serialized_bytes = Vec::new();
-            let mut serializer = serde_cbor::Serializer::new(&mut serialized_bytes);
+            let mut serializer = serde_cbor_2::Serializer::new(&mut serialized_bytes);
             serializer.self_describe().unwrap();
             envelope.serialize(&mut serializer).unwrap();
             serialized_bytes
@@ -848,7 +848,7 @@ mod identity {
             // Assemble the canister signature: tag(55799, { certificate, tree }).
             // The replica requires the CBOR self-describing tag 0xd9d9f7.
             let mut canister_sig = vec![0xd9u8, 0xd9, 0xf7];
-            serde_cbor::to_writer(
+            serde_cbor_2::to_writer(
                 &mut canister_sig,
                 &CanisterSigEnvelope {
                     certificate: &data_cert_bytes,
@@ -965,7 +965,7 @@ mod identity {
                 .await?;
 
             let mut canister_sig = vec![0xd9u8, 0xd9, 0xf7];
-            serde_cbor::to_writer(
+            serde_cbor_2::to_writer(
                 &mut canister_sig,
                 &CanisterSigEnvelope {
                     certificate: &data_cert_bytes,

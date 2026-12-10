@@ -46,7 +46,7 @@ fn parse_base64_cbor<T: DeserializeOwned>(s: &str) -> Result<T> {
             s
         )
     })?;
-    serde_cbor::from_slice(&bytes[..]).with_context(|| {
+    serde_cbor_2::from_slice(&bytes[..]).with_context(|| {
         format!(
             "failed to parse {}: malformed CBOR",
             std::any::type_name::<T>()

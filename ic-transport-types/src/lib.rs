@@ -55,7 +55,7 @@ pub struct Envelope<'a> {
 impl Envelope<'_> {
     /// Convert the authentication envelope to the format expected by the IC HTTP interface. The result can be passed to `Agent`'s `*_signed` methods.
     pub fn encode_bytes(&self) -> Vec<u8> {
-        let mut serializer = serde_cbor::Serializer::new(Vec::new());
+        let mut serializer = serde_cbor_2::Serializer::new(Vec::new());
         serializer.self_describe().unwrap();
         self.serialize(&mut serializer)
             .expect("infallible Envelope::serialize");
@@ -505,7 +505,7 @@ mod tests {
     //! CBOR codec must keep both the bytes that are sent and what they are decoded to.
 
     use super::*;
-    use serde_cbor::{from_slice, to_vec};
+    use serde_cbor_2::{from_slice, to_vec};
 
     /// Asserts that [`Envelope::encode_bytes`] writes `envelope` as the bytes in `hex`, and that
     /// these are read back as the same envelope, whose content has the same request ID.
