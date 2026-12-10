@@ -1,12 +1,21 @@
 use self::mock::{
     assert_mock, assert_single_mock, assert_single_mock_count, mock, mock_additional,
 };
-use crate::{agent::Status, export::Principal, Agent, AgentError, Certificate};
+use crate::{
+    agent::{
+        signed_query_inspect, signed_request_status_inspect, signed_update_inspect, status::Value,
+        EnvelopeContent, NonceFactory, Status,
+    },
+    export::Principal,
+    identity::{AnonymousIdentity, BasicIdentity, DelegatedIdentity, SignedDelegation},
+    Agent, AgentError, Certificate, Identity,
+};
 use candid::{Encode, Nat};
 use futures_util::FutureExt;
 use ic_certification::{Delegation, Label};
 use ic_transport_types::{
-    NodeSignature, QueryResponse, RejectCode, RejectResponse, ReplyResponse, TransportCallResponse,
+    NodeSignature, QueryResponse, ReadStateResponse, RejectCode, RejectResponse, ReplyResponse,
+    TransportCallResponse,
 };
 use std::{collections::BTreeMap, str::FromStr, sync::Arc, time::Duration};
 #[cfg(all(target_family = "wasm", feature = "wasm-bindgen"))]
@@ -915,6 +924,482 @@ async fn retry_ratelimit() {
         &mut mock,
     )
     .await;
+}
+
+// The tests below pin what the agent writes and reads as CBOR, and what it reports for CBOR it
+// can't read, to the bytes and messages of serde_cbor 0.11.2, so that a change of CBOR codec can't
+// change them.
+
+/// The identity with the secret key of test 1 of RFC 8032, section 7.1. Ed25519 signatures are
+/// deterministic, so the envelopes it signs are too.
+fn rfc8032_identity() -> BasicIdentity {
+    let key = hex::decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+    BasicIdentity::from_raw_key(&key.unwrap().try_into().unwrap())
+}
+
+const PINNED_CANISTER: &str = "ryjl3-tyaaa-aaaaa-aaaba-cai";
+const PINNED_INGRESS_EXPIRY: u64 = 1_685_570_400_000_000_000;
+const PINNED_ARG: &[u8] = b"DIDL\x00\x00";
+
+/// A query to `greet` on `PINNED_CANISTER`, signed by `rfc8032_identity`
+const SIGNED_QUERY: &str = concat!(
+    "d9d9f7a367636f6e74656e74a66c726571756573745f747970656571756572796e696e6772657373",
+    "5f6578706972791b1764595927e9c0006673656e646572581d3d9bdaa34fe81df16699403f3e17d6",
+    "030488fc8c9e37ab61036482d2026b63616e69737465725f69644a000000000000000201016b6d65",
+    "74686f645f6e616d6565677265657463617267464449444c0000",
+    // "sender_pubkey"
+    "6d73656e6465725f7075626b6579582c302a300506032b6570032100d75a980182b10ab7d54bfed3",
+    "c964073a0ee172f3daa62325af021a68f707511a",
+    // "sender_sig"
+    "6a73656e6465725f736967584015b7a1337e9c86aaec6c1ecd1a0fb63970b57eb32d4566b13dfe72",
+    "cc0da394ee1502357ef9752589b55c6683ad493fc99a41d7ddead0b42963a9284f12541807",
+);
+
+/// The same as an update call, with the nonce `nonce-01`
+const SIGNED_UPDATE: &str = concat!(
+    "d9d9f7a367636f6e74656e74a76c726571756573745f747970656463616c6c656e6f6e6365486e6f",
+    "6e63652d30316e696e67726573735f6578706972791b1764595927e9c0006673656e646572581d3d",
+    "9bdaa34fe81df16699403f3e17d6030488fc8c9e37ab61036482d2026b63616e69737465725f6964",
+    "4a000000000000000201016b6d6574686f645f6e616d6565677265657463617267464449444c0000",
+    // "sender_pubkey"
+    "6d73656e6465725f7075626b6579582c302a300506032b6570032100d75a980182b10ab7d54bfed3",
+    "c964073a0ee172f3daa62325af021a68f707511a",
+    // "sender_sig"
+    "6a73656e6465725f73696758403ef555e7fe33cae5b63bd241102b0d0b69e5f31644e898b350d381",
+    "b8b351066259339bda08811349949571d6c49c44e907773d859bb4e26cbfef13d442bd3e03",
+);
+
+/// The request ID of `SIGNED_UPDATE`
+const SIGNED_UPDATE_REQUEST_ID: &str =
+    "e90063309505dd21a75f7035bac74108b27f36fecae6e3a25b7b24be882f04d2";
+
+/// A request for the status of `SIGNED_UPDATE`, signed by `rfc8032_identity`
+const SIGNED_REQUEST_STATUS: &str = concat!(
+    "d9d9f7a367636f6e74656e74a46c726571756573745f747970656a726561645f73746174656e696e",
+    "67726573735f6578706972791b1764595927e9c0006673656e646572581d3d9bdaa34fe81df16699",
+    "403f3e17d6030488fc8c9e37ab61036482d20265706174687381824e726571756573745f73746174",
+    "75735820e90063309505dd21a75f7035bac74108b27f36fecae6e3a25b7b24be882f04d2",
+    // "sender_pubkey"
+    "6d73656e6465725f7075626b6579582c302a300506032b6570032100d75a980182b10ab7d54bfed3",
+    "c964073a0ee172f3daa62325af021a68f707511a",
+    // "sender_sig"
+    "6a73656e6465725f73696758407a5a8a74d8312c6a3d664aa3a8cc980e2d5328448030ce20ddb201",
+    "17411fb752cfccb9b2894f53e7050f67245382e59c23646eddbb313ae6af4a171face64a0a",
+);
+
+/// `SIGNED_QUERY` sent by the anonymous identity, which signs nothing
+const ANONYMOUS_QUERY: &str = concat!(
+    "d9d9f7a167636f6e74656e74a66c726571756573745f747970656571756572796e696e6772657373",
+    "5f6578706972791b1764595927e9c0006673656e64657241046b63616e69737465725f69644a0000",
+    "00000000000201016b6d6574686f645f6e616d6565677265657463617267464449444c0000",
+);
+
+#[cfg_attr(not(target_family = "wasm"), test)]
+#[cfg_attr(target_family = "wasm", wasm_bindgen_test)]
+fn signed_envelopes() {
+    let identity = rfc8032_identity();
+    let sender = identity.sender().unwrap();
+    let canister_id = Principal::from_text(PINNED_CANISTER).unwrap();
+    let sign = |content: &EnvelopeContent, identity: Arc<dyn Identity>| {
+        hex::encode(super::sign_envelope(content, identity).unwrap())
+    };
+
+    let query = |sender| EnvelopeContent::Query {
+        ingress_expiry: PINNED_INGRESS_EXPIRY,
+        sender,
+        canister_id,
+        method_name: "greet".to_string(),
+        arg: PINNED_ARG.to_vec(),
+        nonce: None,
+        sender_info: None,
+    };
+    assert_eq!(
+        sign(&query(sender), Arc::new(rfc8032_identity())),
+        SIGNED_QUERY
+    );
+
+    let update = EnvelopeContent::Call {
+        nonce: Some(b"nonce-01".to_vec()),
+        ingress_expiry: PINNED_INGRESS_EXPIRY,
+        sender,
+        canister_id,
+        method_name: "greet".to_string(),
+        arg: PINNED_ARG.to_vec(),
+        sender_info: None,
+    };
+    assert_eq!(sign(&update, Arc::new(rfc8032_identity())), SIGNED_UPDATE);
+    let request_id = update.to_request_id();
+    assert_eq!(request_id.to_string(), SIGNED_UPDATE_REQUEST_ID);
+
+    let request_status = EnvelopeContent::ReadState {
+        ingress_expiry: PINNED_INGRESS_EXPIRY,
+        sender,
+        paths: vec![vec!["request_status".into(), request_id.to_vec().into()]],
+    };
+    assert_eq!(
+        sign(&request_status, Arc::new(rfc8032_identity())),
+        SIGNED_REQUEST_STATUS
+    );
+
+    assert_eq!(
+        sign(&query(Principal::anonymous()), Arc::new(AnonymousIdentity)),
+        ANONYMOUS_QUERY
+    );
+
+    // With a delegation from another key to `rfc8032_identity`
+    let from_key = hex::decode(concat!(
+        "302a300506032b6570032100",
+        "1111111111111111111111111111111111111111111111111111111111111111",
+    ))
+    .unwrap();
+    let delegated = DelegatedIdentity::new_unchecked(
+        from_key.clone(),
+        Box::new(rfc8032_identity()),
+        vec![SignedDelegation {
+            delegation: crate::identity::Delegation {
+                pubkey: identity.public_key().unwrap(),
+                expiration: 1_700_000_000_000_000_000,
+                targets: Some(vec![canister_id]),
+                permissions: None,
+            },
+            signature: vec![0x55; 64],
+        }],
+    );
+    let delegated_query = query(Principal::self_authenticating(&from_key));
+    assert_eq!(
+        sign(&delegated_query, Arc::new(delegated)),
+        [
+            "d9d9f7a467636f6e74656e74a66c726571756573745f747970656571756572796e696e6772657373",
+            "5f6578706972791b1764595927e9c0006673656e646572581d0f11d1806fc5973e48f1b8ebbea37f",
+            "11fc82be7242a240959af5e5e8026b63616e69737465725f69644a000000000000000201016b6d65",
+            "74686f645f6e616d6565677265657463617267464449444c0000",
+            // "sender_pubkey": `from_key`
+            "6d73656e6465725f7075626b6579582c302a300506032b6570032100",
+            &"11".repeat(32),
+            // "sender_sig"
+            "6a73656e6465725f736967584036ab20ccfd187d9a80be5ae1f8aab2f344b8562619d73005a5c7d1",
+            "5b23b69e2ae04da895404dc3121d2cbf5d6ae12b263acdb7fe73794eb637a82584953b3e01",
+            // "sender_delegation"
+            "7173656e6465725f64656c65676174696f6e81a26a64656c65676174696f6ea3667075626b657958",
+            "2c302a300506032b6570032100d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a",
+            "68f707511a6a65787069726174696f6e1b17979cfe362a00006774617267657473814a0000000000",
+            "0000020101697369676e61747572655840",
+            &"55".repeat(64),
+        ]
+        .concat()
+    );
+
+    // They are read back as what they were made from
+    let (arg, expiry) = (PINNED_ARG, PINNED_INGRESS_EXPIRY);
+    let inspect_query = |sender, method_name, hex| {
+        let bytes = hex::decode(hex).unwrap();
+        signed_query_inspect(sender, canister_id, method_name, arg, expiry, bytes)
+    };
+    inspect_query(sender, "greet", SIGNED_QUERY).unwrap();
+    inspect_query(Principal::anonymous(), "greet", ANONYMOUS_QUERY).unwrap();
+    assert_eq!(
+        inspect_query(sender, "hello", SIGNED_QUERY),
+        Err(AgentError::CallDataMismatch {
+            field: "method_name".to_string(),
+            value_arg: "hello".to_string(),
+            value_cbor: "greet".to_string(),
+        })
+    );
+    let bytes = hex::decode(SIGNED_UPDATE).unwrap();
+    signed_update_inspect(sender, canister_id, "greet", arg, expiry, bytes).unwrap();
+    let bytes = hex::decode(SIGNED_REQUEST_STATUS).unwrap();
+    signed_request_status_inspect(sender, &request_id, expiry, bytes).unwrap();
+
+    // The agent's builders sign the same bytes
+    let agent = Agent::builder()
+        .with_url("http://localhost")
+        .with_identity(rfc8032_identity())
+        .with_nonce_factory(NonceFactory::from_iterator(Box::new(std::iter::repeat(
+            b"nonce-01".to_vec(),
+        ))))
+        .build()
+        .unwrap();
+    let expire_at = time::OffsetDateTime::from_unix_timestamp_nanos(expiry.into()).unwrap();
+    let signed_query = agent
+        .query(&canister_id, "greet")
+        .with_arg(arg)
+        .expire_at(expire_at)
+        .sign()
+        .unwrap();
+    assert_eq!(hex::encode(signed_query.signed_query), SIGNED_QUERY);
+    let signed_update = agent
+        .update(&canister_id, "greet")
+        .with_arg(arg)
+        .expire_at(expire_at)
+        .sign()
+        .unwrap();
+    assert_eq!(hex::encode(signed_update.signed_update), SIGNED_UPDATE);
+    assert_eq!(signed_update.request_id, request_id);
+}
+
+#[cfg_attr(not(target_family = "wasm"), test)]
+#[cfg_attr(target_family = "wasm", wasm_bindgen_test)]
+fn unreadable_envelopes() {
+    // What the agent reports in full, since `AgentError`'s `==` compares the `Debug` output
+    let sender = Principal::anonymous();
+    let canister_id = Principal::from_text(PINNED_CANISTER).unwrap();
+    for (hex, message, debug) in [
+        (
+            "".to_string(),
+            "EOF while parsing a value",
+            "ErrorImpl { code: EofWhileParsingValue, offset: 0 }",
+        ),
+        (
+            "d9d9f7".to_string(),
+            "EOF while parsing a value at offset 3",
+            "ErrorImpl { code: EofWhileParsingValue, offset: 3 }",
+        ),
+        (
+            "d9d9f7a167636f6e74656e74".to_string(),
+            "EOF while parsing a value at offset 12",
+            "ErrorImpl { code: EofWhileParsingValue, offset: 12 }",
+        ),
+        (
+            format!("{ANONYMOUS_QUERY}00"),
+            "trailing data at offset 118",
+            "ErrorImpl { code: TrailingData, offset: 118 }",
+        ),
+        (
+            "ff".to_string(),
+            "unexpected code at offset 1",
+            "ErrorImpl { code: UnexpectedCode, offset: 1 }",
+        ),
+        (
+            "1c".to_string(),
+            "unassigned type at offset 1",
+            "ErrorImpl { code: UnassignedCode, offset: 1 }",
+        ),
+        (
+            "a162c328a0".to_string(),
+            "invalid UTF-8 at offset 2",
+            "ErrorImpl { code: InvalidUtf8, offset: 2 }",
+        ),
+        (
+            "01".to_string(),
+            "invalid type: integer `1`, expected struct Envelope",
+            "ErrorImpl { code: Message(\"invalid type: integer `1`, expected struct Envelope\"), offset: 0 }",
+        ),
+        (
+            "a0".to_string(),
+            "missing field `content`",
+            "ErrorImpl { code: Message(\"missing field `content`\"), offset: 0 }",
+        ),
+        (
+            "a167636f6e74656e74a16c726571756573745f7479706563666f6f".to_string(),
+            "unknown variant `foo`, expected one of `call`, `read_state`, `query`",
+            "ErrorImpl { code: Message(\"unknown variant `foo`, expected one of `call`, `read_state`, `query`\"), offset: 0 }",
+        ),
+    ] {
+        let err = signed_query_inspect(
+            sender,
+            canister_id,
+            "greet",
+            PINNED_ARG,
+            PINNED_INGRESS_EXPIRY,
+            hex::decode(&hex).unwrap(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!("Invalid CBOR data, could not deserialize: {message}"),
+            "{hex}"
+        );
+        assert_eq!(format!("{err:?}"), format!("InvalidCborData({debug})"), "{hex}");
+    }
+}
+
+#[cfg_attr(not(target_family = "wasm"), tokio::test)]
+#[cfg_attr(target_family = "wasm", wasm_bindgen_test)]
+async fn status_responses() {
+    async fn status(hex: &str) -> Result<Status, AgentError> {
+        let (_mock, url) = mock(
+            "GET",
+            "/api/v2/status",
+            200,
+            hex::decode(hex).unwrap(),
+            Some("application/cbor"),
+        )
+        .await;
+        make_agent(&url).status().await
+    }
+    let string = |s: &str| Box::new(Value::String(s.to_string()));
+
+    // As icp-api.io answered on 2026-12-10
+    let root_key = crate::agent::IC_ROOT_KEY.to_vec();
+    assert_eq!(
+        status(concat!(
+            "d9d9f7a268726f6f745f6b6579588530818230",
+            "1d060d2b0601040182dc7c0503010201060c2b0601040182dc7c05030201036100814c0e6ec71fab",
+            "583b08bd81373c255c3c371b2e84863c98a4f1e08b74235d14fb5d9c0cd546d9685f913a0c0b2cc5",
+            "341583bf4b4392e467db96d65b9bb4cb717112f8472e0d5a4d14505ffd7484b01291091c5f87b988",
+            "83463f98091a0baaae757265706c6963615f6865616c74685f737461747573676865616c746879",
+        ))
+        .await,
+        Ok(Status {
+            impl_version: None,
+            replica_health_status: Some("healthy".to_string()),
+            root_key: Some(root_key.clone()),
+            values: BTreeMap::from([
+                ("root_key".to_string(), Box::new(Value::Bytes(root_key))),
+                ("replica_health_status".to_string(), string("healthy")),
+            ]),
+        })
+    );
+
+    // Every kind of value that `Status` keeps. Integers are cast to i64, and tags are dropped.
+    assert_eq!(
+        status(concat!(
+            "d9d9f7a96e69635f6170695f76657273696f6e66302e31382e306c696d706c5f76657273696f6e65",
+            "302e392e30757265706c6963615f6865616c74685f737461747573676865616c74687968726f6f74",
+            "5f6b657943010203706365727469666965645f6865696768741a075bcd1565666c61677383f5f4f6",
+            "686e65676174697665386364687567651bffffffffffffffff666e6573746564a201636f6e656374",
+            "776fd820781c68747470733a2f2f696e7465726e6574636f6d70757465722e6f7267",
+        ))
+        .await,
+        Ok(Status {
+            impl_version: Some("0.9.0".to_string()),
+            replica_health_status: Some("healthy".to_string()),
+            root_key: Some(vec![1, 2, 3]),
+            values: BTreeMap::from([
+                ("ic_api_version".to_string(), string("0.18.0")),
+                ("impl_version".to_string(), string("0.9.0")),
+                ("replica_health_status".to_string(), string("healthy")),
+                (
+                    "root_key".to_string(),
+                    Box::new(Value::Bytes(vec![1, 2, 3]))
+                ),
+                (
+                    "certified_height".to_string(),
+                    Box::new(Value::Integer(123_456_789)),
+                ),
+                (
+                    "flags".to_string(),
+                    Box::new(Value::Vec(vec![
+                        Value::Bool(true),
+                        Value::Bool(false),
+                        Value::Null,
+                    ])),
+                ),
+                ("negative".to_string(), Box::new(Value::Integer(-100))),
+                ("huge".to_string(), Box::new(Value::Integer(-1))),
+                (
+                    "nested".to_string(),
+                    Box::new(Value::Map(BTreeMap::from([
+                        ("1".to_string(), string("one")),
+                        ("two".to_string(), string("https://internetcomputer.org")),
+                    ]))),
+                ),
+            ]),
+        })
+    );
+
+    // A float, a key that is neither text nor an integer, or something other than a map
+    for hex in [
+        "d9d9f7a2757265706c6963615f6865616c74685f737461747573676865616c746879646c6f6164f93800",
+        "a1416b6176",
+        "d9d9f781676865616c746879",
+    ] {
+        assert_eq!(
+            status(hex).await,
+            Err(AgentError::InvalidReplicaStatus),
+            "{hex}"
+        );
+    }
+
+    // A map that ends before its first entry
+    let err = status("d9d9f7a1").await.unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "Invalid CBOR data, could not deserialize: EOF while parsing a value at offset 4"
+    );
+    assert_eq!(
+        format!("{err:?}"),
+        "InvalidCborData(ErrorImpl { code: EofWhileParsingValue, offset: 4 })"
+    );
+}
+
+#[cfg_attr(not(target_family = "wasm"), test)]
+#[cfg_attr(target_family = "wasm", wasm_bindgen_test)]
+fn recorded_certificates() {
+    use serde_cbor::{from_slice, Serializer};
+
+    fn tagged<T: serde::Serialize>(value: &T) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut serializer = Serializer::new(&mut bytes);
+        serializer.self_describe().unwrap();
+        value.serialize(&mut serializer).unwrap();
+        bytes
+    }
+
+    // The recorded responses are read as certificates with these root hashes, signed with
+    // delegations from these subnets, and written back as the same bytes
+    for (response, root_hash, subnet_id, delegation_root_hash) in [
+        (
+            REQ_WITH_DELEGATED_CERT_RESPONSE,
+            "d3b2c4dd9d5284289524e749a413f1e38f36bd48e321ee0a59717feb2ea2d0b7",
+            "d77b2a2f7199b9a8aec93fe6fb588661358cf12223e9a3af7b4ebac402",
+            "43e38245d0f5a7172d699757547107b42f9860e4e0e980694fbe046d93e6615f",
+        ),
+        (
+            PRUNED_RANGES,
+            "d3b2c4dd9d5284289524e749a413f1e38f36bd48e321ee0a59717feb2ea2d0b7",
+            "d77b2a2f7199b9a8aec93fe6fb588661358cf12223e9a3af7b4ebac402",
+            "43e38245d0f5a7172d699757547107b42f9860e4e0e980694fbe046d93e6615f",
+        ),
+        (
+            DELEGATED_CERT_SUBNET_RANGES,
+            "b294b418b11ebe5dd7dd1dcb099e4e0372b9a42aef7a7a37fb4f25667d705ea9",
+            "d77b2a2f7199b9a8aec93fe6fb588661358cf12223e9a3af7b4ebac402",
+            "e6c01e909b4923345ce5970962bcfe3004bfd8474a21dae28f50692502f46d90",
+        ),
+        (
+            SUBNET_224OD,
+            "ba07784f1508660b189ff815ac395d9aea7a17a202de916b9fe4103f31ab7f70",
+            "0f033c5125db4f6b32e426268df663a5ce98fe3b531d962e1a7a87fa02",
+            "a0761a0b470608aa796b8e037860c5e124dbc39a957d63fa6c1ec01904ea663b",
+        ),
+        (
+            NODE_KEYS_UZR34,
+            "25d23e355916698976d8f0e57b54fb0518875158cfffc6daac4d954808bb56e9",
+            "43dcaf1180db82fda708ce3ac7a03a6060abde13e9546c60e8cce65d02",
+            "e4e09b9a8bf291c64563671c8ba8589e9b1a8c8343e45dac19a0173735a6fae3",
+        ),
+        (
+            include_bytes!("agent_test/o3ow2_subnet_key.bin"),
+            "b9965de3e2f0619db63a36e206c63b6c14ca717713915c4003c7f27c1c0860c6",
+            "0f033c5125db4f6b32e426268df663a5ce98fe3b531d962e1a7a87fa02",
+            "2c683b864f4d195dcdf3be19ee7a954fb594fe25d99c576c26f124b9d7097369",
+        ),
+    ] {
+        let read_state: ReadStateResponse = from_slice(response).unwrap();
+        assert_eq!(tagged(&read_state), response);
+        let cert: Certificate = from_slice(&read_state.certificate).unwrap();
+        assert_eq!(tagged(&cert), read_state.certificate);
+        assert_eq!(hex::encode(cert.tree.digest()), root_hash);
+        let delegation = cert.delegation.unwrap();
+        assert_eq!(hex::encode(&delegation.subnet_id), subnet_id);
+        let delegation_cert: Certificate = from_slice(&delegation.certificate).unwrap();
+        assert_eq!(tagged(&delegation_cert), delegation.certificate);
+        assert_eq!(
+            hex::encode(delegation_cert.tree.digest()),
+            delegation_root_hash
+        );
+    }
+
+    // The certificate in the delegation of this recording has `"delegation": null`, which
+    // `Certificate` doesn't accept
+    let read_state: ReadStateResponse = from_slice(DELEGATED_CERT_SUBNET_RANGES_PRUNED).unwrap();
+    let cert: Certificate = from_slice(&read_state.certificate).unwrap();
+    let err = from_slice::<Certificate>(&cert.delegation.unwrap().certificate).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "invalid type: null, expected struct Delegation"
+    );
 }
 
 #[cfg(not(target_family = "wasm"))]
