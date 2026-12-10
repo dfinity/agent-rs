@@ -392,3 +392,153 @@ pub(crate) fn verify_canister_sig(
         )),
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::identity::BasicIdentity;
+
+    // An RFC 8410 DER-encoded Ed25519 public key is this prefix followed by the raw key.
+    const ED25519_DER_PREFIX: [u8; 12] = [48, 42, 48, 5, 6, 3, 43, 101, 112, 3, 33, 0];
+
+    // The order of the Ed25519 base point, little-endian.
+    const ED25519_ORDER: [u8; 32] = [
+        0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde,
+        0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10,
+    ];
+
+    fn from_identity() -> BasicIdentity {
+        BasicIdentity::from_raw_key(&[1; 32])
+    }
+
+    fn to_identity() -> BasicIdentity {
+        BasicIdentity::from_raw_key(&[2; 32])
+    }
+
+    fn delegation() -> Delegation {
+        Delegation {
+            pubkey: to_identity().public_key().unwrap(),
+            expiration: u64::MAX,
+            targets: None,
+            permissions: None,
+        }
+    }
+
+    // The signature of `delegation()` by `from_identity()`. OpenSSL makes the same signature of
+    // its signable bytes, `\x1Aic-request-auth-delegation` followed by its request ID.
+    const SIGNATURE: &str = "5cf6888cda3f379628fcb32f8bb63e6c649094608fa52e59cd6345ac30b367e6fc1913a22c88143e89d65db2870ffd53d1bfaff3b021cf8516056ab357524207";
+
+    fn signature() -> Vec<u8> {
+        hex::decode(SIGNATURE).unwrap()
+    }
+
+    fn delegate(
+        from_key: Vec<u8>,
+        signature: Vec<u8>,
+    ) -> Result<DelegatedIdentity, DelegationError> {
+        DelegatedIdentity::new(
+            from_key,
+            Box::new(to_identity()),
+            vec![SignedDelegation {
+                delegation: delegation(),
+                signature,
+            }],
+        )
+    }
+
+    fn assert_broken_chain(signature: Vec<u8>) {
+        let from_key = from_identity().public_key().unwrap();
+        match delegate(from_key.clone(), signature) {
+            Err(DelegationError::BrokenChain { from, to: Some(to) }) => {
+                assert_eq!(from, from_key);
+                assert_eq!(to.pubkey, delegation().pubkey);
+            }
+            other => panic!("expected BrokenChain, got {:?}", other.map(|_| ())),
+        }
+    }
+
+    #[test]
+    fn ed25519_delegation_is_verified() {
+        let signed = from_identity().sign_delegation(&delegation()).unwrap();
+        assert_eq!(hex::encode(signed.signature.unwrap()), SIGNATURE);
+
+        let delegated = delegate(from_identity().public_key().unwrap(), signature()).unwrap();
+        assert_eq!(
+            delegated.sender().unwrap(),
+            from_identity().sender().unwrap()
+        );
+    }
+
+    #[test]
+    fn ed25519_delegation_with_wrong_signature_is_rejected() {
+        // A bit flip in S leaves the signature well-formed, but wrong.
+        let mut signature = signature();
+        signature[32] ^= 1;
+        assert_broken_chain(signature);
+    }
+
+    #[test]
+    fn ed25519_delegation_with_signature_of_wrong_length_is_rejected() {
+        let mut signature = signature();
+        signature.pop();
+        assert_broken_chain(signature.clone());
+        signature.extend([0, 0]);
+        assert_broken_chain(signature);
+    }
+
+    #[test]
+    fn ed25519_delegation_with_non_canonical_s_is_rejected() {
+        // S + L verifies the same equation as S, but S must be less than L.
+        let mut signature = signature();
+        let mut carry = 0;
+        for (byte, order) in signature[32..].iter_mut().zip(ED25519_ORDER) {
+            let sum = u16::from(*byte) + u16::from(order) + carry;
+            *byte = sum as u8;
+            carry = sum >> 8;
+        }
+        assert_eq!(carry, 0);
+        assert_broken_chain(signature);
+    }
+
+    #[test]
+    fn ed25519_delegation_from_invalid_key_is_rejected() {
+        // y = 2 is not the y-coordinate of a point on the curve.
+        let mut raw_key = [0; 32];
+        raw_key[0] = 2;
+        let from_key = [&ED25519_DER_PREFIX[..], &raw_key].concat();
+        assert!(matches!(
+            delegate(from_key, signature()),
+            Err(DelegationError::Parse)
+        ));
+    }
+
+    // ic-ed25519 verifies signatures under the ZIP215 rules, which accept small-order public
+    // keys and non-canonical point encodings. With the identity point as both the public key
+    // and R, and S = 0, any message verifies. No Ed25519 private key has such a public key.
+    // This pins which signatures are accepted, so that a change of Ed25519 implementation
+    // can't change it unnoticed.
+    #[test]
+    fn ed25519_delegation_is_verified_under_zip215_rules() {
+        // The identity point, with y = 1 and with y = p + 1.
+        let canonical = {
+            let mut encoding = [0; 32];
+            encoding[0] = 1;
+            encoding
+        };
+        let non_canonical = {
+            let mut encoding = [0xff; 32];
+            encoding[0] = 0xee;
+            encoding[31] = 0x7f;
+            encoding
+        };
+        for encoding in [canonical, non_canonical] {
+            let from_key = [&ED25519_DER_PREFIX[..], &encoding].concat();
+            let signature = [&encoding[..], &[0; 32]].concat();
+            let delegated = delegate(from_key.clone(), signature).unwrap();
+            assert_eq!(
+                delegated.sender().unwrap(),
+                Principal::self_authenticating(&from_key)
+            );
+        }
+    }
+}

@@ -730,6 +730,74 @@ async fn no_cert() {
     assert!(matches!(result.unwrap_err(), AgentError::MissingSignature));
     assert_mock(read_mock).await;
 }
+
+// A node of the subnet that SUBNET_224OD certifies.
+const NODE_224OD: &str = "5jbfj-wygyf-jzcjw-s6ali-nlazr-nbejd-sfw6h-v44fg-hh34c-khde2-lqe";
+
+// Queries 224od-giaaa-aaaao-ae5vq-cai and gets a reply that NODE_224OD signed with `signature`.
+async fn query_with_node_signature(signature: Vec<u8>) -> AgentError {
+    let canister = Principal::from_text("224od-giaaa-aaaao-ae5vq-cai").unwrap();
+    let (mut read_mock, url) = mock(
+        "POST",
+        "/api/v3/canister/224od-giaaa-aaaao-ae5vq-cai/read_state",
+        200,
+        SUBNET_224OD.into(),
+        Some("application/cbor"),
+    )
+    .await;
+    let response = QueryResponse::Replied {
+        reply: ReplyResponse {
+            arg: Encode!(&Nat::from(12u8)).unwrap(),
+        },
+        signatures: vec![NodeSignature {
+            timestamp: 0,
+            signature,
+            identity: Principal::from_text(NODE_224OD).unwrap(),
+        }],
+    };
+    mock_additional(
+        &mut read_mock,
+        "POST",
+        "/api/v3/canister/224od-giaaa-aaaao-ae5vq-cai/query",
+        200,
+        serde_cbor::to_vec(&response).unwrap(),
+        Some("application/cbor"),
+    )
+    .await;
+    let agent = make_certifying_agent(&url);
+    let result = agent.query(&canister, "getVersion").call().await;
+    assert_mock(read_mock).await;
+    result.unwrap_err()
+}
+
+#[cfg_attr(not(target_family = "wasm"), tokio::test)]
+#[cfg_attr(target_family = "wasm", wasm_bindgen_test)]
+async fn wrong_node_signature() {
+    // The signature of TEST 1 of RFC 8032, which is well-formed, but by another key of another
+    // message.
+    let rfc8032_signature = hex::decode("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b").unwrap();
+    // A signature whose R has y = 2, which is not the y-coordinate of a point on the curve.
+    let mut r_not_on_curve = vec![0; 64];
+    r_not_on_curve[0] = 2;
+    for signature in [rfc8032_signature, r_not_on_curve] {
+        assert!(matches!(
+            query_with_node_signature(signature).await,
+            AgentError::QuerySignatureVerificationFailed
+        ));
+    }
+}
+
+#[cfg_attr(not(target_family = "wasm"), tokio::test)]
+#[cfg_attr(target_family = "wasm", wasm_bindgen_test)]
+async fn node_signature_of_wrong_length() {
+    for length in [63, 65] {
+        assert!(matches!(
+            query_with_node_signature(vec![0; length]).await,
+            AgentError::MalformedSignature
+        ));
+    }
+}
+
 // This file is a mainnet POST response body to /api/v3/subnet/uzr34-.../read_state with paths /canister_ranges/hex(uzr34-...) and /subnet/hex(uzr34-...)
 const NODE_KEYS_UZR34: &[u8] = include_bytes!("agent_test/uzr34_node_keys.bin");
 
