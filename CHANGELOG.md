@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.51.0] - 2026-12-11
+
 ### Changed
 
 * Breaking: Replaced the unmaintained `serde_cbor` ([RUSTSEC-2021-0127](https://rustsec.org/advisories/RUSTSEC-2021-0127)) with its fork `serde_cbor_2` 0.13 in `ic-agent`, `ic-transport-types` and `icx-cert`. The CBOR they write and what they read from it are unchanged, and so are the messages of CBOR errors. Two items of the `ic-agent` API name the CBOR crate's types: `AgentError::InvalidCborData` now holds a `serde_cbor_2::Error` instead of a `serde_cbor::Error`, so `AgentError` implements `From<serde_cbor_2::Error>` instead of `From<serde_cbor::Error>`, and `Status` implements `TryFrom<&serde_cbor_2::Value>` instead of `TryFrom<&serde_cbor::Value>`. Code that passes `serde_cbor` errors or values to these, including through `?`, has to move to `serde_cbor_2`. Matching on `AgentError::InvalidCborData(_)`, formatting it, and building it with `serde::de::Error::custom` keep working.
