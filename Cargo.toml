@@ -13,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.50.0"
+version = "0.51.0"
 authors = ["DFINITY Stiftung <sdk@dfinity.org>"]
 edition = "2021"
 repository = "https://github.com/dfinity/agent-rs"
@@ -37,10 +37,10 @@ license = "Apache-2.0"
 #   a comment listing those crates). Otherwise, features are declared in the individual crate Cargo.toml.
 #
 # The path dependencies below ensure all workspace members use the same version of internal crates.
-ic-agent = { path = "ic-agent", version = "0.50.0", default-features = false }
-ic-identity-hsm = { path = "ic-identity-hsm", version = "0.50.0" }
-ic-transport-types = { path = "ic-transport-types", version = "0.50.0" }
-ic-utils = { path = "ic-utils", version = "0.50.0" }
+ic-agent = { path = "ic-agent", version = "0.51.0", default-features = false }
+ic-identity-hsm = { path = "ic-identity-hsm", version = "0.51.0" }
+ic-transport-types = { path = "ic-transport-types", version = "0.51.0" }
+ic-utils = { path = "ic-utils", version = "0.51.0" }
 ic-utils-bindgen = { path = "ic-utils-bindgen" }
 ref-tests = { path = "ref-tests" }
 
@@ -63,10 +63,10 @@ ed25519-consensus = "2.1.0"
 elliptic-curve = "0.14"
 futures-util = "0.3.31"
 getrandom = "0.4"
-# getrandom 0.2 is pulled in only transitively (via rand_core 0.6, used by the
-# crypto crates). On wasm it needs its `js` backend enabled; ic-agent turns that
-# on through this renamed entry under its `wasm-bindgen` feature. This activation
-# was previously provided by `backoff/wasm-bindgen`.
+# getrandom 0.2 is pulled in only transitively; in wasm builds of ic-agent, by
+# `ring` (its `ring` feature). On wasm it needs its `js` backend enabled;
+# ic-agent turns that on through this renamed entry under its `wasm-bindgen`
+# feature. This activation was previously provided by `backoff/wasm-bindgen`.
 getrandom_0_2 = { package = "getrandom", version = "0.2" }
 hex = "0.4.3"
 http = "1.0.0"
@@ -74,7 +74,7 @@ http-body = "1.0.0"
 http-body-util = "0.1.3"
 humantime = "2.0.1"
 ic-certification = "3"
-ic-ed25519 = "0.6.0"
+ic-ed25519 = "0.7.0"
 ic-management-canister-types = "0.8.0"
 ic_principal = { version = "0.1.2", features = ["rangemap"] }
 ic-verify-bls-signature = "0.6"
