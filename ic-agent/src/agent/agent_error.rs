@@ -40,7 +40,7 @@ pub enum AgentError {
 
     /// The data fetched was invalid CBOR.
     #[error("Invalid CBOR data, could not deserialize: {0}")]
-    InvalidCborData(#[from] serde_cbor::Error),
+    InvalidCborData(#[from] serde_cbor_2::Error),
 
     /// There was an error calculating a request ID.
     #[error("Cannot calculate a RequestID: {0}")]

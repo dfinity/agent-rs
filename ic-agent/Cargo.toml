@@ -74,7 +74,7 @@ ring = { workspace = true, optional = true }
 sec1 = { workspace = true, features = ["pem"] }
 serde = { workspace = true, features = ["derive"] }
 serde_bytes = { workspace = true }
-serde_cbor = { workspace = true }
+serde_cbor_2 = { workspace = true }
 serde_repr = { workspace = true }
 sha2 = { workspace = true }
 stop-token = { workspace = true }

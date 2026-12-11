@@ -75,7 +75,7 @@ pub(crate) fn lookup_subnet_metrics<Storage: AsRef<[u8]>>(
 ) -> Result<SubnetMetrics, AgentError> {
     let path_stats = [b"subnet", subnet_id.as_slice(), b"metrics"];
     let metrics = lookup_value(&certificate.tree, path_stats)?;
-    Ok(serde_cbor::from_slice(metrics)?)
+    Ok(serde_cbor_2::from_slice(metrics)?)
 }
 
 pub(crate) fn lookup_subnet_canister_ranges<Storage: AsRef<[u8]>>(
@@ -84,7 +84,7 @@ pub(crate) fn lookup_subnet_canister_ranges<Storage: AsRef<[u8]>>(
 ) -> Result<Vec<(Principal, Principal)>, AgentError> {
     let path_ranges = [b"subnet", subnet_id.as_slice(), b"canister_ranges"];
     let ranges = lookup_value(&certificate.tree, path_ranges)?;
-    Ok(serde_cbor::from_slice(ranges)?)
+    Ok(serde_cbor_2::from_slice(ranges)?)
 }
 
 pub(crate) fn lookup_request_status<Storage: AsRef<[u8]>>(
@@ -275,7 +275,7 @@ pub(crate) fn lookup_canister_ranges<Storage: AsRef<[u8]> + Clone>(
                     return Err(AgentError::CertificateVerificationFailed());
                 };
                 let shard_ranges: Vec<(Principal, Principal)> =
-                    serde_cbor::from_slice::<Vec<(Principal, Principal)>>(lookup_value(
+                    serde_cbor_2::from_slice::<Vec<(Principal, Principal)>>(lookup_value(
                         &canister_ranges_tree,
                         [shard.as_bytes()],
                     )?)?;
@@ -572,5 +572,105 @@ mod tests {
             lookup_api_boundary_nodes(cert(tree)),
             Err(AgentError::CertificateVerificationFailed())
         ));
+    }
+
+    // The leaves below hold CBOR. The tests pin how it is read, and what is reported for CBOR
+    // that can't be read, to what serde_cbor 0.11.2 does.
+
+    fn cbor_leaf(hex: &str) -> HashTree<Vec<u8>> {
+        leaf(hex::decode(hex).unwrap())
+    }
+
+    fn subnet_leaf(name: &[u8], hex: &str) -> HashTree<Vec<u8>> {
+        let subnet = label(name.to_vec(), cbor_leaf(hex));
+        label(
+            b"subnet".to_vec(),
+            label(subnet_id().as_slice().to_vec(), subnet),
+        )
+    }
+
+    #[cfg_attr(not(target_family = "wasm"), test)]
+    #[cfg_attr(target_family = "wasm", wasm_bindgen_test)]
+    fn subnet_metrics_leaf() {
+        let metrics =
+            |hex: &str| lookup_subnet_metrics(cert(subnet_leaf(b"metrics", hex)), subnet_id());
+        // `consumed_cycles_total` maps 0 to its low and 1 to its high 64 bits, which may be
+        // left out or null
+        for (cycles, total) in [
+            ("a10005", 5),
+            ("a2000501f6", 5),
+            ("a200050101", (1 << 64) + 5),
+        ] {
+            let metrics = metrics(&[
+                "d9d9f7a46d6e756d5f63616e697374657273027463616e69737465725f73746174655f6279746573",
+                "1903e875636f6e73756d65645f6379636c65735f746f74616c",
+                cycles,
+                "78197570646174655f7472616e73616374696f6e735f746f74616c03",
+            ]
+            .concat())
+            .unwrap();
+            assert_eq!(metrics.num_canisters, 2);
+            assert_eq!(metrics.canister_state_bytes, 1000);
+            assert_eq!(metrics.consumed_cycles_total, total);
+            assert_eq!(metrics.update_transactions_total, 3);
+        }
+
+        let err = metrics("a0").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Invalid CBOR data, could not deserialize: missing field `num_canisters`"
+        );
+        assert_eq!(
+            format!("{err:?}"),
+            "InvalidCborData(ErrorImpl { code: Message(\"missing field `num_canisters`\"), offset: 0 })"
+        );
+    }
+
+    #[cfg_attr(not(target_family = "wasm"), test)]
+    #[cfg_attr(target_family = "wasm", wasm_bindgen_test)]
+    fn canister_ranges_leaves() {
+        let subnet_id = subnet_id();
+        let principal = |hex| Principal::from_slice(&hex::decode(hex).unwrap());
+        let expected = vec![
+            principal("00000000000000000101")..=principal("00000000000000070101"),
+            principal("00000000021000000101")..=principal("00000000021fffff0101"),
+        ];
+
+        // In /subnet/<subnet_id>/canister_ranges
+        let tree = subnet_leaf(
+            b"canister_ranges",
+            concat!(
+                "82824a000000000000000001014a00000000000000070101",
+                "824a000000000210000001014a00000000021fffff0101",
+            ),
+        );
+        let ranges = lookup_canister_ranges(&subnet_id, &cert(tree)).unwrap();
+        assert_eq!(ranges.iter().cloned().collect::<Vec<_>>(), expected);
+
+        // In shards under /canister_ranges/<subnet_id>
+        let shards = fork(
+            label(
+                hex::decode("00000000000000000101").unwrap(),
+                cbor_leaf("81824a000000000000000001014a00000000000000070101"),
+            ),
+            label(
+                hex::decode("00000000021000000101").unwrap(),
+                cbor_leaf("81824a000000000210000001014a00000000021fffff0101"),
+            ),
+        );
+        let tree = label(
+            b"canister_ranges".to_vec(),
+            label(subnet_id.as_slice().to_vec(), shards),
+        );
+        let ranges = lookup_canister_ranges(&subnet_id, &cert(tree)).unwrap();
+        assert_eq!(ranges.iter().cloned().collect::<Vec<_>>(), expected);
+
+        // A range that isn't a pair
+        let tree = subnet_leaf(b"canister_ranges", "81814a00000000000000000101");
+        let err = lookup_canister_ranges(&subnet_id, &cert(tree)).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Invalid CBOR data, could not deserialize: invalid length 1, expected a tuple of size 2"
+        );
     }
 }

@@ -1,15 +1,15 @@
 use ic_certification::{Certificate, Delegation, HashTreeNode};
 use serde::{Deserialize, Serialize};
-use serde_cbor::Serializer;
+use serde_cbor_2::Serializer;
 
 fn main() {
     let repo_dir = std::fs::canonicalize(format!("{}/..", env!("CARGO_MANIFEST_DIR"))).unwrap();
     let response =
         std::fs::read(repo_dir.join("ic-agent/src/agent/agent_test/ivg37_time.bin")).unwrap();
-    let response: Response = serde_cbor::from_slice(&response).unwrap();
-    let cert: Certificate = serde_cbor::from_slice(&response.certificate).unwrap();
+    let response: Response = serde_cbor_2::from_slice(&response).unwrap();
+    let cert: Certificate = serde_cbor_2::from_slice(&response.certificate).unwrap();
     let delegation = cert.delegation.clone().unwrap();
-    let delegation_cert: Certificate = serde_cbor::from_slice(&delegation.certificate).unwrap();
+    let delegation_cert: Certificate = serde_cbor_2::from_slice(&delegation.certificate).unwrap();
     let mut pruned_delegation_tree = delegation_cert.tree.clone().into();
     prune_ranges(&mut pruned_delegation_tree);
     assert_eq!(

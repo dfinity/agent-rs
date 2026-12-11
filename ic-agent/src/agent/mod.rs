@@ -364,7 +364,7 @@ impl Agent {
             )
             .await?
             .1;
-        serde_cbor::from_slice(&bytes).map_err(AgentError::InvalidCborData)
+        serde_cbor_2::from_slice(&bytes).map_err(AgentError::InvalidCborData)
     }
 
     async fn read_state_endpoint<A>(
@@ -384,7 +384,7 @@ impl Agent {
             .execute(Method::POST, &endpoint, Some(serialized_bytes))
             .await?
             .1;
-        serde_cbor::from_slice(&bytes).map_err(AgentError::InvalidCborData)
+        serde_cbor_2::from_slice(&bytes).map_err(AgentError::InvalidCborData)
     }
 
     async fn read_subnet_state_endpoint<A>(
@@ -401,7 +401,7 @@ impl Agent {
             .execute(Method::POST, &endpoint, Some(serialized_bytes))
             .await?
             .1;
-        serde_cbor::from_slice(&bytes).map_err(AgentError::InvalidCborData)
+        serde_cbor_2::from_slice(&bytes).map_err(AgentError::InvalidCborData)
     }
 
     async fn query_subnet_endpoint<A>(
@@ -418,7 +418,7 @@ impl Agent {
             .execute(Method::POST, &endpoint, Some(serialized_bytes))
             .await?
             .1;
-        serde_cbor::from_slice(&bytes).map_err(AgentError::InvalidCborData)
+        serde_cbor_2::from_slice(&bytes).map_err(AgentError::InvalidCborData)
     }
 
     async fn query_endpoint_for<A>(
@@ -489,7 +489,7 @@ impl Agent {
             return Ok(TransportCallResponse::Accepted);
         }
 
-        serde_cbor::from_slice(&response_body).map_err(AgentError::InvalidCborData)
+        serde_cbor_2::from_slice(&response_body).map_err(AgentError::InvalidCborData)
     }
 
     async fn call_subnet_endpoint(
@@ -507,7 +507,7 @@ impl Agent {
             return Ok(TransportCallResponse::Accepted);
         }
 
-        serde_cbor::from_slice(&response_body).map_err(AgentError::InvalidCborData)
+        serde_cbor_2::from_slice(&response_body).map_err(AgentError::InvalidCborData)
     }
 
     /// The simplest way to do a query call; sends a byte array and will return a byte vector.
@@ -560,7 +560,7 @@ impl Agent {
         signed_query: Vec<u8>,
     ) -> Result<Vec<u8>, AgentError> {
         let envelope: Envelope =
-            serde_cbor::from_slice(&signed_query).map_err(AgentError::InvalidCborData)?;
+            serde_cbor_2::from_slice(&signed_query).map_err(AgentError::InvalidCborData)?;
         let EnvelopeContent::Query {
             canister_id,
             method_name,
@@ -725,7 +725,7 @@ impl Agent {
         match response_body {
             TransportCallResponse::Replied { certificate } => {
                 let certificate =
-                    serde_cbor::from_slice(&certificate).map_err(AgentError::InvalidCborData)?;
+                    serde_cbor_2::from_slice(&certificate).map_err(AgentError::InvalidCborData)?;
 
                 self.verify(&certificate, effective_canister_id)?;
                 let status = lookup_request_status(&certificate, &request_id)?;
@@ -769,7 +769,7 @@ impl Agent {
     ) -> Result<CallResponse<Vec<u8>>, AgentError> {
         let effective_id = effective_id.into();
         let envelope: Envelope =
-            serde_cbor::from_slice(&signed_update).map_err(AgentError::InvalidCborData)?;
+            serde_cbor_2::from_slice(&signed_update).map_err(AgentError::InvalidCborData)?;
         let EnvelopeContent::Call {
             canister_id,
             method_name,
@@ -798,7 +798,7 @@ impl Agent {
         match response_body {
             TransportCallResponse::Replied { certificate } => {
                 let certificate =
-                    serde_cbor::from_slice(&certificate).map_err(AgentError::InvalidCborData)?;
+                    serde_cbor_2::from_slice(&certificate).map_err(AgentError::InvalidCborData)?;
 
                 self.verify(&certificate, effective_id)?;
                 let status = lookup_request_status(&certificate, &request_id)?;
@@ -1019,7 +1019,7 @@ impl Agent {
         let read_state_response: ReadStateResponse = self
             .read_state_endpoint_for(effective_id, serialized_bytes)
             .await?;
-        let cert: Certificate = serde_cbor::from_slice(&read_state_response.certificate)
+        let cert: Certificate = serde_cbor_2::from_slice(&read_state_response.certificate)
             .map_err(AgentError::InvalidCborData)?;
         self.verify(&cert, effective_id)?;
         Ok(cert)
@@ -1140,7 +1140,7 @@ impl Agent {
         match delegation {
             None => Ok(self.read_root_key()),
             Some(delegation) => {
-                let cert: Certificate = serde_cbor::from_slice(&delegation.certificate)
+                let cert: Certificate = serde_cbor_2::from_slice(&delegation.certificate)
                     .map_err(AgentError::InvalidCborData)?;
                 if cert.delegation.is_some() {
                     return Err(AgentError::CertificateHasTooManyDelegations);
@@ -1176,7 +1176,7 @@ impl Agent {
                                 &canister_range_shards,
                                 [max_potential_shard.as_bytes()],
                             )?;
-                            serde_cbor::from_slice(canister_range)
+                            serde_cbor_2::from_slice(canister_range)
                                 .map_err(AgentError::InvalidCborData)?
                         }
                         // Fall back to /subnet/<subnet_id>/canister_ranges (non-sharded)
@@ -1187,7 +1187,7 @@ impl Agent {
                                 "canister_ranges".as_bytes(),
                             ];
                             let canister_range = lookup_value(&cert.tree, subnet_ranges_path)?;
-                            serde_cbor::from_slice(canister_range)
+                            serde_cbor_2::from_slice(canister_range)
                                 .map_err(AgentError::InvalidCborData)?
                         }
                         Err(e) => return Err(e),
@@ -1215,7 +1215,7 @@ impl Agent {
         match delegation {
             None => Ok(self.read_root_key()),
             Some(delegation) => {
-                let cert: Certificate = serde_cbor::from_slice(&delegation.certificate)
+                let cert: Certificate = serde_cbor_2::from_slice(&delegation.certificate)
                     .map_err(AgentError::InvalidCborData)?;
                 if cert.delegation.is_some() {
                     return Err(AgentError::CertificateHasTooManyDelegations);
@@ -1262,7 +1262,7 @@ impl Agent {
             .read_state_canister_info(canister_id, "controllers")
             .await?;
         let controllers: Vec<Principal> =
-            serde_cbor::from_slice(&blob).map_err(AgentError::InvalidCborData)?;
+            serde_cbor_2::from_slice(&blob).map_err(AgentError::InvalidCborData)?;
         Ok(controllers)
     }
 
@@ -1353,13 +1353,13 @@ impl Agent {
         signed_request_status: Vec<u8>,
     ) -> Result<(RequestStatusResponse, Certificate), AgentError> {
         let effective_id = effective_id.into();
-        let _envelope: Envelope =
-            serde_cbor::from_slice(&signed_request_status).map_err(AgentError::InvalidCborData)?;
+        let _envelope: Envelope = serde_cbor_2::from_slice(&signed_request_status)
+            .map_err(AgentError::InvalidCborData)?;
         let read_state_response: ReadStateResponse = self
             .read_state_endpoint_for(effective_id, signed_request_status)
             .await?;
 
-        let cert: Certificate = serde_cbor::from_slice(&read_state_response.certificate)
+        let cert: Certificate = serde_cbor_2::from_slice(&read_state_response.certificate)
             .map_err(AgentError::InvalidCborData)?;
         self.verify(&cert, effective_id)?;
         Ok((lookup_request_status(&cert, request_id)?, cert))
@@ -1380,8 +1380,8 @@ impl Agent {
         let endpoint = "api/v2/status";
         let bytes = self.execute(Method::GET, endpoint, None).await?.1;
 
-        let cbor: serde_cbor::Value =
-            serde_cbor::from_slice(&bytes).map_err(AgentError::InvalidCborData)?;
+        let cbor: serde_cbor_2::Value =
+            serde_cbor_2::from_slice(&bytes).map_err(AgentError::InvalidCborData)?;
 
         Status::try_from(&cbor).map_err(|_| AgentError::InvalidReplicaStatus)
     }
@@ -1501,7 +1501,7 @@ impl Agent {
         let mut subnet = lookup_incomplete_subnet(&subnet_id, &canister_cert)?;
         let canister_ranges = if let Some(delegation) = canister_cert.delegation.as_ref() {
             // non-root subnets will not serve /subnet/<>/canister_ranges when looked up by canister, but their delegation will contain /canister_ranges
-            let delegation_cert: Certificate = serde_cbor::from_slice(&delegation.certificate)?;
+            let delegation_cert: Certificate = serde_cbor_2::from_slice(&delegation.certificate)?;
             lookup_canister_ranges(&subnet_id, &delegation_cert)?
         } else {
             lookup_canister_ranges(&subnet_id, &canister_cert)?
@@ -1659,7 +1659,7 @@ fn sign_envelope(
     };
 
     let mut serialized_bytes = Vec::new();
-    let mut serializer = serde_cbor::Serializer::new(&mut serialized_bytes);
+    let mut serializer = serde_cbor_2::Serializer::new(&mut serialized_bytes);
     serializer.self_describe()?;
     envelope.serialize(&mut serializer)?;
 
@@ -1677,7 +1677,7 @@ pub fn signed_query_inspect(
     signed_query: Vec<u8>,
 ) -> Result<(), AgentError> {
     let envelope: Envelope =
-        serde_cbor::from_slice(&signed_query).map_err(AgentError::InvalidCborData)?;
+        serde_cbor_2::from_slice(&signed_query).map_err(AgentError::InvalidCborData)?;
     match envelope.content.as_ref() {
         EnvelopeContent::Query {
             ingress_expiry: ingress_expiry_cbor,
@@ -1753,7 +1753,7 @@ pub fn signed_update_inspect(
     signed_update: Vec<u8>,
 ) -> Result<(), AgentError> {
     let envelope: Envelope =
-        serde_cbor::from_slice(&signed_update).map_err(AgentError::InvalidCborData)?;
+        serde_cbor_2::from_slice(&signed_update).map_err(AgentError::InvalidCborData)?;
     match envelope.content.as_ref() {
         EnvelopeContent::Call {
             nonce: _nonce,
@@ -1828,7 +1828,7 @@ pub fn signed_request_status_inspect(
 ) -> Result<(), AgentError> {
     let paths: Vec<Vec<Label>> = vec![vec!["request_status".into(), request_id.to_vec().into()]];
     let envelope: Envelope =
-        serde_cbor::from_slice(&signed_request_status).map_err(AgentError::InvalidCborData)?;
+        serde_cbor_2::from_slice(&signed_request_status).map_err(AgentError::InvalidCborData)?;
     match envelope.content.as_ref() {
         EnvelopeContent::ReadState {
             ingress_expiry: ingress_expiry_cbor,

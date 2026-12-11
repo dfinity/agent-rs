@@ -1314,6 +1314,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1b43ede17f21864e81be2fa654110bf1e793774238d86ef8555c37e6519c0403"
 
 [[package]]
+name = "half"
+version = "2.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
+dependencies = [
+ "cfg-if",
+ "crunchy",
+ "zerocopy",
+]
+
+[[package]]
 name = "handlebars"
 version = "6.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1555,7 +1566,7 @@ dependencies = [
  "sec1",
  "serde",
  "serde_bytes",
- "serde_cbor",
+ "serde_cbor_2",
  "serde_json",
  "serde_repr",
  "sha2 0.11.1",
@@ -1694,7 +1705,7 @@ dependencies = [
  "leb128",
  "serde",
  "serde_bytes",
- "serde_cbor",
+ "serde_cbor_2",
  "serde_json",
  "serde_repr",
  "sha2 0.11.1",
@@ -1903,7 +1914,7 @@ dependencies = [
  "reqwest 0.13.2",
  "serde",
  "serde_bytes",
- "serde_cbor",
+ "serde_cbor_2",
  "sha2 0.11.1",
  "time",
 ]
@@ -2997,7 +3008,7 @@ dependencies = [
  "rand 0.10.5",
  "serde",
  "serde_bytes",
- "serde_cbor",
+ "serde_cbor_2",
  "sha2 0.11.1",
  "tokio",
 ]
@@ -3380,7 +3391,17 @@ version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2bef2ebfde456fb76bbcf9f59315333decc4fda0b2b44b420243c11e0f5ec1f5"
 dependencies = [
- "half",
+ "half 1.8.3",
+ "serde",
+]
+
+[[package]]
+name = "serde_cbor_2"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34aec2709de9078e077090abd848e967abab63c9fb3fdb5d4799ad359d8d482c"
+dependencies = [
+ "half 2.7.1",
  "serde",
 ]
 

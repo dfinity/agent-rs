@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* Breaking: Replaced the unmaintained `serde_cbor` ([RUSTSEC-2021-0127](https://rustsec.org/advisories/RUSTSEC-2021-0127)) with its fork `serde_cbor_2` 0.13 in `ic-agent`, `ic-transport-types` and `icx-cert`. The CBOR they write and what they read from it are unchanged, and so are the messages of CBOR errors. Two items of the `ic-agent` API name the CBOR crate's types: `AgentError::InvalidCborData` now holds a `serde_cbor_2::Error` instead of a `serde_cbor::Error`, so `AgentError` implements `From<serde_cbor_2::Error>` instead of `From<serde_cbor::Error>`, and `Status` implements `TryFrom<&serde_cbor_2::Value>` instead of `TryFrom<&serde_cbor::Value>`. Code that passes `serde_cbor` errors or values to these, including through `?`, has to move to `serde_cbor_2`. Matching on `AgentError::InvalidCborData(_)`, formatting it, and building it with `serde::de::Error::custom` keep working.
+
 * `ic-agent`, `icx`: Upgraded `ic-ed25519` from 0.6 to 0.7, which uses `ed25519-dalek` 3 and `curve25519-dalek` 5.1. `curve25519-dalek` 4, and with it [RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620) (incorrect scalar multiplication in its AVX-512 backend, fixed in 5.1.0), is no longer among their dependencies. No `ic-ed25519` types appear in the public API, and Ed25519 public keys, principals, signatures and signature verification are unchanged.
 
 ### Fixed
