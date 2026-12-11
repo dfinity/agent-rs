@@ -3,23 +3,23 @@
 use std::{collections::BTreeMap, fmt::Debug};
 
 /// Value returned by the status endpoint of a replica. This is a loose mapping to CBOR values.
-/// Because the agent should not return [`serde_cbor::Value`] directly across API boundaries,
+/// Because the agent should not return [`serde_cbor_2::Value`] directly across API boundaries,
 /// we reimplement it as [`Value`] here.
 #[derive(Debug, Ord, PartialOrd, Eq, PartialEq, Clone, Hash)]
 pub enum Value {
-    /// See [`Null`](serde_cbor::Value::Null).
+    /// See [`Null`](serde_cbor_2::Value::Null).
     Null,
-    /// See [`String`](serde_cbor::Value::Text).
+    /// See [`String`](serde_cbor_2::Value::Text).
     String(String),
-    /// See [`Integer`](serde_cbor::Value::Integer).
+    /// See [`Integer`](serde_cbor_2::Value::Integer).
     Integer(i64),
-    /// See [`Bool`](serde_cbor::Value::Bool).
+    /// See [`Bool`](serde_cbor_2::Value::Bool).
     Bool(bool),
-    /// See [`Bytes`](serde_cbor::Value::Bytes).
+    /// See [`Bytes`](serde_cbor_2::Value::Bytes).
     Bytes(Vec<u8>),
-    /// See [`Vec`](serde_cbor::Value::Array).
+    /// See [`Vec`](serde_cbor_2::Value::Array).
     Vec(Vec<Value>),
-    /// See [`Map`](serde_cbor::Value::Map).
+    /// See [`Map`](serde_cbor_2::Value::Map).
     Map(BTreeMap<String, Box<Value>>),
 }
 
@@ -72,25 +72,25 @@ impl std::fmt::Display for Status {
     }
 }
 
-fn cbor_value_to_value(value: &serde_cbor::Value) -> Result<Value, ()> {
+fn cbor_value_to_value(value: &serde_cbor_2::Value) -> Result<Value, ()> {
     match value {
-        serde_cbor::Value::Null => Ok(Value::Null),
-        serde_cbor::Value::Bool(b) => Ok(Value::Bool(*b)),
-        serde_cbor::Value::Integer(i) => Ok(Value::Integer(*i as i64)),
-        serde_cbor::Value::Bytes(b) => Ok(Value::Bytes(b.to_owned())),
-        serde_cbor::Value::Text(s) => Ok(Value::String(s.to_owned())),
-        serde_cbor::Value::Array(a) => Ok(Value::Vec(
+        serde_cbor_2::Value::Null => Ok(Value::Null),
+        serde_cbor_2::Value::Bool(b) => Ok(Value::Bool(*b)),
+        serde_cbor_2::Value::Integer(i) => Ok(Value::Integer(*i as i64)),
+        serde_cbor_2::Value::Bytes(b) => Ok(Value::Bytes(b.to_owned())),
+        serde_cbor_2::Value::Text(s) => Ok(Value::String(s.to_owned())),
+        serde_cbor_2::Value::Array(a) => Ok(Value::Vec(
             a.iter()
                 .map(cbor_value_to_value)
                 .collect::<Result<Vec<Value>, ()>>()
                 .map_err(|_| ())?,
         )),
-        serde_cbor::Value::Map(m) => {
+        serde_cbor_2::Value::Map(m) => {
             let mut map = BTreeMap::new();
             for (key, value) in m {
                 let k = match key {
-                    serde_cbor::Value::Text(t) => t.to_owned(),
-                    serde_cbor::Value::Integer(i) => i.to_string(),
+                    serde_cbor_2::Value::Text(t) => t.to_owned(),
+                    serde_cbor_2::Value::Integer(i) => i.to_string(),
                     _ => return Err(()),
                 };
                 let v = Box::new(cbor_value_to_value(value)?);
@@ -99,15 +99,15 @@ fn cbor_value_to_value(value: &serde_cbor::Value) -> Result<Value, ()> {
             }
             Ok(Value::Map(map))
         }
-        serde_cbor::Value::Tag(_, v) => cbor_value_to_value(v.as_ref()),
+        serde_cbor_2::Value::Tag(_, v) => cbor_value_to_value(v.as_ref()),
         _ => Err(()),
     }
 }
 
-impl std::convert::TryFrom<&serde_cbor::Value> for Status {
+impl std::convert::TryFrom<&serde_cbor_2::Value> for Status {
     type Error = ();
 
-    fn try_from(value: &serde_cbor::Value) -> Result<Self, ()> {
+    fn try_from(value: &serde_cbor_2::Value) -> Result<Self, ()> {
         let v = cbor_value_to_value(value)?;
 
         match v {

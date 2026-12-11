@@ -46,7 +46,7 @@ fn parse_base64_cbor<T: DeserializeOwned>(s: &str) -> Result<T> {
             s
         )
     })?;
-    serde_cbor::from_slice(&bytes[..]).with_context(|| {
+    serde_cbor_2::from_slice(&bytes[..]).with_context(|| {
         format!(
             "failed to parse {}: malformed CBOR",
             std::any::type_name::<T>()
@@ -125,4 +125,30 @@ fn test_parse_structured_header() {
     let header = parse_structured_cert_header("certificate=:abcdef:, tree=:010203:").unwrap();
     assert_eq!(header.certificate, "abcdef");
     assert_eq!(header.tree, "010203");
+}
+
+#[test]
+fn test_parse_base64_cbor() {
+    // A tree with a `time` leaf and a pruned branch, and a certificate with that tree
+    let tree: HashTree = parse_base64_cbor(
+        "gwGDAkR0aW1lggNJgICnv5KrlrIXggRYIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+    )
+    .unwrap();
+    let root_hash = "6a70a593d37f07b6f4462828f0caa6a355166cb2d8b3f3cf838e99e9c31241b9";
+    assert_eq!(hex::encode(tree.digest()), root_hash);
+    let cert: ReplicaCertificate = parse_base64_cbor(concat!(
+        "2dn3omR0cmVlgwGDAkR0aW1lggNJgICnv5KrlrIXggRYIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhsc",
+        "HR4faXNpZ25hdHVyZVgwqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+    ))
+    .unwrap();
+    assert_eq!(hex::encode(cert.tree.digest()), root_hash);
+    assert_eq!(cert.signature.as_ref(), [0xaa; 48]);
+
+    let Err(err) = parse_base64_cbor::<ReplicaCertificate>("2dn3oQ==") else {
+        panic!("a certificate that ends before its first field was read");
+    };
+    assert_eq!(
+        err.root_cause().to_string(),
+        "EOF while parsing a value at offset 4"
+    );
 }
